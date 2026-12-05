@@ -111,6 +111,35 @@ def compress_vocos_pca_svd(model: nn.Module, covs: dict[str, torch.Tensor], rank
         block.pwconv2 = compress_linear_pca_svd(block.pwconv2, covs[f"block{i}.pwconv2"], rank)
     return compressed
 
+def pick_rank_by_energy(layer: nn.Linear, cov: torch.Tensor, energy: float, min_rank: int = 16) -> int:
+    """Choose the smallest SVD rank that preserves `energy` (e.g. 0.90) of speech output variance."""
+    W = layer.weight.data.double()
+    C = 0.5 * (cov.double() + cov.double().T)
+    eigvals, Q = torch.linalg.eigh(C)
+    eps = 1e-5 * eigvals.mean().clamp(min=1e-12)
+    S = Q * torch.sqrt(eigvals.clamp(min=0.0) + eps).unsqueeze(0)
+
+    sig = torch.linalg.svdvals(W @ S)  # fast: computes singular values only!
+    cum_energy = torch.cumsum(sig ** 2, dim=0) / torch.sum(sig ** 2)
+
+    rank = int((cum_energy < energy).sum().item()) + 1
+    # Never exceed the parameter break-even point of a 2-layer split
+    max_useful = (layer.in_features * layer.out_features) // (layer.in_features + layer.out_features)
+    return max(min_rank, min(rank, max_useful))
+
+
+def compress_vocos_adaptive_pca_svd(model: nn.Module, covs: dict[str, torch.Tensor], energy: float):
+    """Compress each of the 16 layers with its own energy-based rank."""
+    compressed = copy.deepcopy(model)
+    ranks = {}
+    for i, block in enumerate(compressed.backbone.convnext):
+        for name in ("pwconv1", "pwconv2"):
+            key = f"block{i}.{name}"
+            layer = getattr(block, name)
+            r = pick_rank_by_energy(layer, covs[key], energy)
+            ranks[key] = r
+            setattr(block, name, compress_linear_pca_svd(layer, covs[key], r))
+    return compressed, ranks
 
 if __name__ == "__main__":
     

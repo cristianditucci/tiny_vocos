@@ -123,6 +123,27 @@ Pruned the weakest hidden neurons (`1536 → 512 / 256 / 128`) using real speech
 
 ---
 
+## Discovery 7 — Hybrid Structured Pruning + PCA-SVD (`src/hybrid_experiment.py`)
+
+Tested trading hidden `GELU` neurons (`h: 1536 → 1024 / 768 / 512`) for higher SVD rank `r` at the **exact same `~11.6 MB` and `~7.6 MB` parameter budgets** ($\text{params} \propto r(512 + h)$):
+
+| Budget | Config | Size (MB) | 1-Core CPU (ms) | RTF | vs Base | vs Orig |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| **~11.6 MB** | **Pure PCA-SVD (`h=1536, r=64`)** | 11.62 | 96.5 | 0.0229 | **0.6472** | **0.6875** |
+| **~11.6 MB** | Hybrid (`h=1024, r=85`) | 11.57 | 94.5 | 0.0225 | 0.6551 | 0.6964 |
+| **~11.6 MB** | Hybrid (`h=768, r=102`) | 11.56 | 94.2 | 0.0224 | 0.6763 | 0.7134 |
+| **~11.6 MB** | Hybrid (`h=512, r=128`) | 11.59 | **91.5** | **0.0218** | 0.7168 | 0.7408 |
+| **~11.6 MB** | Pure Pruning (`h=256`, no SVD) | 11.58 | 106.0 | 0.0252 | 0.7824 | 0.7946 |
+| **~7.6 MB** | **Pure PCA-SVD (`h=1536, r=32`)** | 7.62 | 76.2 | 0.0181 | **0.7244** | **0.7411** |
+| **~7.6 MB** | Hybrid (`h=1024, r=43`) | 7.63 | 77.1 | 0.0183 | 0.7296 | 0.7495 |
+| **~7.6 MB** | Hybrid (`h=768, r=51`) | 7.58 | **73.0** | **0.0174** | 0.7443 | 0.7632 |
+| **~7.6 MB** | Pure Pruning (`h=128`, no SVD) | 7.58 | 74.2 | 0.0176 | 1.0345 | 1.0388 |
+
+**Key Insight:** Holding parameter count fixed, error increases **monotonically** as `h` shrinks (`0.6472 → 0.6551 → 0.6763 → 0.7168 → 0.7824`), while shrinking `GELU` only saves ~5% CPU latency (`96.5 → 91.5 ms`). Keeping the full **1,536-neuron nonlinear `GELU` width** and compressing only the linear projections via **Pure PCA-SVD** is strictly optimal for audio quality!
+
+---
+
 ## Next Experiments
-* [ ] **Discovery 7:** Knowledge Distillation Recovery on Google Colab GPU (`PCA-SVD Rank 64` / `Rank 32` student vs. `51.62 MB` Vocos teacher)
-* [ ] **Discovery 8:** INT8 ONNX Quantization & Final 1-Core CPU Benchmarks + Pareto Plot
+* [ ] **Optional Discovery 8a:** Sequential Ridge-Compensated PCA-SVD (zero-gradient block-by-block error compensation)
+* [ ] **Discovery 8:** Knowledge Distillation Recovery on Google Colab GPU (`PCA-SVD Rank 64` student vs. `51.62 MB` Vocos teacher)
+* [ ] **Discovery 9:** INT8 ONNX Quantization & Final 1-Core CPU Benchmarks + Pareto Plot

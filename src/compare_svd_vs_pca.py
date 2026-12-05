@@ -63,3 +63,19 @@ for rank in [256, 128, 64, 32]:
     )
 
     sf.write(f"samples/pca_svd_rank_{rank}.wav", y_pca.squeeze(0).numpy(), SR)
+
+from pca_svd_compress import compress_vocos_adaptive_pca_svd
+
+print("\nEnergy | Size (MB) | Adaptive PCA (vs Base) | Adaptive PCA (vs Orig) | Ranks (min..max)")
+print("-" * 92)
+for energy in [0.95, 0.90, 0.85, 0.80]:
+    m_adapt, ranks = compress_vocos_adaptive_pca_svd(vocos, covs, energy)
+    size_mb = (sum(p.numel() for p in m_adapt.parameters()) * 4) / (1024 ** 2)
+    with torch.no_grad():
+        y_adapt = m_adapt.decode(mel)
+    print(
+        f"{energy:6.2f} | {size_mb:9.2f} | "
+        f"{stft_loss(y_base, y_adapt):22.4f} | {stft_loss(y, y_adapt):22.4f} | "
+        f"{min(ranks.values())}..{max(ranks.values())}"
+    )
+    print("   Per-layer ranks:", list(ranks.values()))
