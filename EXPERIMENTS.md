@@ -143,7 +143,33 @@ Tested trading hidden `GELU` neurons (`h: 1536 → 1024 / 768 / 512`) for higher
 
 ---
 
-## Next Experiments
-* [ ] **Optional Discovery 8a:** Sequential Ridge-Compensated PCA-SVD (zero-gradient block-by-block error compensation)
-* [ ] **Discovery 8:** Knowledge Distillation Recovery on Google Colab GPU (`PCA-SVD Rank 64` student vs. `51.62 MB` Vocos teacher)
-* [ ] **Discovery 9:** INT8 ONNX Quantization & Final 1-Core CPU Benchmarks + Pareto Plot
+## Discovery 8 — Knowledge Distillation (`Rank 32`) + ONNX Runtime + INT8 Quantization (`src/distill.py`, `src/export_onnx.py`)
+
+Distilled the `PCA-SVD Rank 32` (`7.62 MB`) student on Google Colab T4 GPU for **25 epochs (~1 minute)** on 600 streamed multi-speaker 2-second crops (`openslr/librispeech_asr` `train.100`, zero overlap with validation/test) using Multi-Resolution STFT + hidden backbone feature matching (`loss_stft + 2.0 * loss_feat`), then exported to ONNX (`VocosSpectralONNX` outputting `(real, imag)` + external `iSTFT`) and applied Dynamic INT8 quantization (`MatMul` & `Gemm`).
+
+**Final 1-Core CPU End-to-End Progression (`samples/input.mp3`, unseen voice, ~4.2 s):**
+
+| Model | Size (MB) | Compression | 1-Core CPU (ms) | Speedup | RTF | vs Base | vs Orig |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Original Vocos FP32 | 51.62 | 1.0× | 330.6 | 1.0× | 0.0786 | 0.0000 | 0.5926 |
+| Naive SVD (`r=128`, FP32) | 19.62 | 2.6× | 158.1 | 2.1× | 0.0376 | 0.6668 | 0.6942 |
+| PCA-SVD (`r=32`, zero-shot FP32) | 7.62 | 6.8× | 76.2 | 4.3× | 0.0181 | 0.7244 | 0.7411 |
+| Distilled `r=32` PyTorch FP32 | 7.62 | 6.8× | 93.8 | 3.5× | 0.0223 | 0.6195 | 0.6623 |
+| Distilled `r=32` ONNX FP32 | 7.65 | 6.7× | **61.8** | **5.3×** | **0.0147** | **0.6195** | **0.6623** |
+| Distilled `r=32` (600 clips / 25 ep) ONNX INT8 | 3.20 | 16.1× | 62.5 | 5.3× | 0.0149 | 0.6263 | 0.6675 |
+| Distilled `r=32` (2.5k clips / 40 ep) PyTorch FP32 | 7.62 | 6.8× | 75.4 | 4.4× | 0.0179 | **0.5904** | **0.6487** |
+| Distilled `r=32` (2.5k clips / 40 ep) ONNX FP32 | 7.65 | 6.7× | **64.3** | **5.1×** | **0.0153** | **0.5904** | **0.6487** |
+| **Distilled `r=32` (2.5k clips / 40 ep) ONNX INT8** | **3.20** | **16.1×** | **67.4** | **4.9×** | **0.0160** | **0.6002** | **0.6552** |
+
+**Key Takeaways:**
+1. **16.1× smaller (`51.62 MB → 3.20 MB`) & ~5× faster (`330.6 ms → 64–67 ms`, >60× faster than real-time on 1 CPU core!)**
+2. **Scaling distillation data (600 → 2,500 crops, 40 epochs) delivered a clean extra leap:** `vs Base` dropped from `0.7244` (zero-shot) → `0.6263` (600 crops) → **`0.6002`** (2,500 crops INT8) / **`0.5904`** (FP32); `vs Orig` reached **`0.6552`** (INT8) / **`0.6487`** (FP32) vs original Vocos's `0.5926` floor!
+3. **Near-lossless INT8 quantization:** Dropping `7.65 MB → 3.20 MB` (2.4× smaller) added only **`+0.0065`** STFT error (`0.6487 → 0.6552`), validating our balanced $\sqrt{\Sigma}$ SVD split!
+4. **Beats a 6.1× larger PCA-SVD model:** The **`3.20 MB` INT8 ONNX** model (`0.6552` vs Orig, `67.4 ms`) beats the **`19.62 MB` FP32 PCA-SVD `r=128`** model (`0.6656`, `158.1 ms`) while being **6.1× smaller** and **2.3× faster**!
+
+---
+
+## Next Steps
+* [ ] Optional: Scale up distillation (`2,500` crops, `50` epochs, ~5 min on Colab T4) + also distill `Rank 64` (`~4.5 MB` INT8) to complete the Pareto curve
+* [ ] Generate clean **Matplotlib Pareto Charts** (Size MB vs. STFT Error & Latency vs. STFT Error)
+* [ ] Write a crisp, recruiter-ready `README.md` with audio comparisons & commit everything to GitHub
